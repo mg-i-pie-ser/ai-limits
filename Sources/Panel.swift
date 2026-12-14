@@ -191,11 +191,27 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            iconButton("arrow.clockwise", L("Aggiorna ora", "Refresh now"), model.refresh)
-            iconButton("power", L("Apri all'avvio del Mac", "Open at login"),
-                       active: model.launchAtLogin, model.toggleLaunchAtLogin)
+            Button(action: model.toggleLaunchAtLogin) {
+                HStack(spacing: 6) {
+                    Image(systemName: model.launchAtLogin ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 15))
+                    Text(L("Apri all'avvio", "Open at login")).font(.system(size: 12.5))
+                }
+                .padding(.horizontal, 10).frame(height: 34)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(model.launchAtLogin ? L("attivo", "on") : L("disattivo", "off"))
             Spacer()
-            iconButton("rectangle.portrait.and.arrow.right", L("Esci", "Quit"), model.quit)
+            iconButton("arrow.clockwise", L("Aggiorna ora", "Refresh now"), model.refresh)
+            Button(action: model.quit) {
+                Text(L("Esci", "Quit")).font(.system(size: 12.5))
+                    .padding(.horizontal, 14).frame(height: 34)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 
