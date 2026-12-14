@@ -142,8 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default:
             if let limit = limits.first(where: { $0.duration == fiveHours }) {
                 let value = shownValue(limit)
-                let tint: NSColor = value >= 90 ? .systemRed : (isAboveAverage(limit) ? .systemOrange : .systemGreen)
-                icon = barIcon(number: value, text: "\(value)", tint: tint)
+                icon = barIcon(number: value, text: "\(value)", tint: tintColor(limit))
                 help = "Claude, \(limit.name): \(value)% \(L("usato", "used"))"
             } else if case .failure = state {
                 icon = barIcon(number: nil, text: "!", tint: .labelColor)

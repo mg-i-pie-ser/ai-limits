@@ -28,6 +28,47 @@ private struct Card<Content: View>: View {
     }
 }
 
+/// Rounded rectangle whose outline starts at top centre and goes clockwise, like the menu bar icon.
+private struct TopRoundedRect: Shape {
+    let radius: CGFloat
+    func path(in r: CGRect) -> Path {
+        var path = Path()
+        let corners = [CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY),
+                       CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)]
+        path.move(to: CGPoint(x: r.midX, y: r.minY))
+        for index in corners.indices {
+            let next = index + 1 < corners.count ? corners[index + 1] : CGPoint(x: r.midX, y: r.minY)
+            path.addArc(tangent1End: corners[index], tangent2End: next, radius: radius)
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The same style as the menu bar icon: the border is the 0-100 bar, the value sits in the middle.
+private struct BorderGauge: View {
+    let limit: Limit
+    let size: CGSize
+    let radius: CGFloat
+    let line: CGFloat
+    let fontSize: CGFloat
+
+    var body: some View {
+        let value = shownValue(limit)
+        ZStack {
+            TopRoundedRect(radius: radius).stroke(Color.white.opacity(0.18), lineWidth: line)
+            if value > 0 {
+                TopRoundedRect(radius: radius)
+                    .trim(from: 0, to: CGFloat(min(100, value)) / 100)
+                    .stroke(Color(nsColor: tintColor(limit)), style: StrokeStyle(lineWidth: line, lineCap: .round))
+            }
+            Text("\(value)%").font(.system(size: fontSize, weight: .bold)).monospacedDigit()
+        }
+        .frame(width: size.width - line, height: size.height - line)
+        .padding(line / 2)
+    }
+}
+
 struct PanelView: View {
     @ObservedObject var model: Model
     @ObservedObject var updater: Updater
@@ -42,7 +83,6 @@ struct PanelView: View {
             if !others.isEmpty {
                 Card {
                     ForEach(others.indices, id: \.self) { index in
-                        if index > 0 { Divider() }
                         row(others[index])
                     }
                 }
@@ -116,20 +156,12 @@ struct PanelView: View {
     private func mainCard(_ limit: Limit) -> some View {
         Card {
             HStack(spacing: 16) {
-                ZStack {
-                    Circle().stroke(Color.white.opacity(0.14), lineWidth: 10)
-                    Circle().trim(from: 0, to: CGFloat(min(100, shownValue(limit))) / 100)
-                        .stroke(Color.white, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(shownValue(limit))%").font(.system(size: 24, weight: .bold)).monospacedDigit()
-                }
-                .frame(width: 94, height: 94)
-                .padding(5)
+                BorderGauge(limit: limit, size: CGSize(width: 116, height: 80), radius: 20, line: 8, fontSize: 26)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(limit.name).font(.system(size: 13, weight: .semibold)).foregroundColor(secondaryText)
                     if let reset = limit.reset, reset > Date() {
-                        Text(shortDuration(reset)).font(.system(size: 24, weight: .bold))
+                        Text(shortDuration(reset)).font(.system(size: 24, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                         Text("\(L("al reset, alle", "until reset, at")) \(clockTime(reset))")
                             .font(.system(size: 12)).foregroundColor(secondaryText)
                     } else {
@@ -147,21 +179,13 @@ struct PanelView: View {
     }
 
     private func row(_ limit: Limit) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        HStack(spacing: 14) {
+            BorderGauge(limit: limit, size: CGSize(width: 68, height: 47), radius: 12, line: 4.5, fontSize: 16)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(limit.name).font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Text("\(shownValue(limit))%").font(.system(size: 15, weight: .bold)).monospacedDigit()
+                Text(resetText(limit)).font(.system(size: 11.5)).foregroundColor(secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.14))
-                    Capsule().fill(Color.white)
-                        .frame(width: geometry.size.width * CGFloat(min(100, shownValue(limit))) / 100)
-                }
-            }
-            .frame(height: 6)
-            Text(resetText(limit)).font(.system(size: 11.5)).foregroundColor(secondaryText)
         }
     }
 
