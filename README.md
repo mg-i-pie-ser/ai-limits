@@ -11,6 +11,22 @@ The interface follows the macOS language: Italian or English.
 
 It checks GitHub for a new release once a day and can update itself from the panel (click the version number to check now).
 
+## Providers
+
+Claude is on by default. In the **Advanced** tab (gear icon) you can also turn on Codex, Gemini, Cursor and GitHub Copilot, set the refresh interval (1 minute by default) and choose whether the app opens at login. With more than one provider active you get one menu bar icon each, tagged with a two-letter code (CL, CX, GM, CR, CP).
+
+Each provider reads the sign-in that its own tool already stored on your Mac, and only talks to that provider's servers:
+
+| Provider | Where the sign-in comes from | Limits shown |
+| --- | --- | --- |
+| Claude | Claude Code (Keychain) | 5-hour, weekly, per-model weekly |
+| Codex | `~/.codex/auth.json` | 5-hour and weekly windows |
+| Gemini | `~/.gemini/oauth_creds.json` (Gemini CLI) | Pro and Flash daily quota |
+| Cursor | The Cursor app's local session | Plan and on-demand usage |
+| GitHub Copilot | Copilot sign-in or `gh auth token` | Premium requests this month |
+
+None of these services documents these endpoints, so a provider can stop working when its service changes; the app then shows a message instead of numbers. Gemini and Cursor sign-ins expire quickly: opening the tool once renews them.
+
 ## Requirements
 
 - macOS 13 or later, Apple Silicon
