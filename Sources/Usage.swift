@@ -61,11 +61,24 @@ private func decode(_ payload: Data) -> Credentials? {
     return Credentials(token: token, expiry: milliseconds.map { Date(timeIntervalSince1970: $0 / 1000) })
 }
 
-private func parseDate(_ raw: Any?) -> Date? {
+func parseDate(_ raw: Any?) -> Date? {
     if let number = raw as? NSNumber { return Date(timeIntervalSince1970: number.doubleValue) }
     guard let text = raw as? String else { return nil }
     let cleaned = text.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: cleaned)
+    if let date = ISO8601DateFormatter().date(from: cleaned) { return date }
+    let day = DateFormatter()
+    day.locale = Locale(identifier: "en_US_POSIX")
+    day.timeZone = TimeZone(identifier: "UTC")
+    day.dateFormat = "yyyy-MM-dd"
+    return day.date(from: String(text.prefix(10)))
+}
+
+func windowName(_ seconds: TimeInterval) -> String {
+    if abs(seconds - fiveHours) < 60 { return L("Finestra 5 ore", "5-hour window") }
+    if abs(seconds - sevenDays) < 3600 { return L("Settimana", "Weekly") }
+    if seconds >= 28 * 86400 { return L("Mese", "Monthly") }
+    if seconds >= 86400 { return "\(Int(seconds / 86400)) " + L("giorni", "days") }
+    return "\(Int(seconds / 3600)) h"
 }
 
 func parseLimits(_ root: [String: Any]) -> [Limit] {
@@ -75,8 +88,8 @@ func parseLimits(_ root: [String: Any]) -> [Limit] {
               let used = (object["utilization"] as? NSNumber)?.doubleValue else { return }
         list.append(Limit(name: name, percent: used, reset: parseDate(object["resets_at"]), duration: duration))
     }
-    window("five_hour", L("Finestra 5 ore", "5-hour window"), fiveHours)
-    window("seven_day", L("Settimana", "Weekly"), sevenDays)
+    window("five_hour", windowName(fiveHours), fiveHours)
+    window("seven_day", windowName(sevenDays), sevenDays)
 
     // Per-model weekly limits (e.g. Fable), only if present
     for entry in root["limits"] as? [[String: Any]] ?? [] {

@@ -7,3 +7,5 @@ let isItalian = Locale.preferredLanguages.first?.hasPrefix("it") == true
 func L(_ italian: String, _ english: String) -> String {
     isItalian ? italian : english
 }
+
+let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"

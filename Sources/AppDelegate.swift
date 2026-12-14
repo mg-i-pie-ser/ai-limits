@@ -4,118 +4,122 @@ import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var statusItem: NSStatusItem!
-    private var state: UsageState = .loading { didSet { model.state = state } }
-    private var limits: [Limit] = [] { didSet { model.limits = limits } }
-    private var pausedUntil = Date.distantPast
-    private var busy = false
-    private var timer: Timer?
-    private let session = URLSession(configuration: .ephemeral)
+    private var items: [Provider: NSStatusItem] = [:]
     private let model = Model()
     private let updater = Updater()
     private let popover = NSPopover()
+    private var timer: Timer?
+    private var animationTimer: Timer?
+    private var busy: Set<Provider> = []
+    private var pausedUntil: [Provider: Date] = [:]
+    private var openedFor: Provider?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(click)
-        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-
-        model.refresh = { [weak self] in self?.refresh() }
-        model.signIn = { [weak self] in self?.popover.performClose(nil); self?.signIn() }
+        model.refresh = { [weak self] in self?.refreshAll(manual: true) }
+        model.signIn = { [weak self] provider in
+            self?.popover.performClose(nil)
+            self?.signIn(provider)
+        }
         model.toggleLaunchAtLogin = { [weak self] in self?.toggleLaunchAtLogin() }
         model.quit = { NSApp.terminate(nil) }
         model.launchAtLogin = SMAppService.mainApp.status == .enabled
+        model.settings.onIntervalChange = { [weak self] in self?.scheduleTimer() }
+        model.settings.onProvidersChange = { [weak self] in self?.providersChanged() }
 
-        let controller = NSHostingController(rootView: PanelView(model: model, updater: updater))
+        let controller = NSHostingController(rootView: PanelView(model: model, settings: model.settings,
+                                                                 updater: updater))
         controller.sizingOptions = [.preferredContentSize]
         popover.contentViewController = controller
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .darkAqua)
 
-        draw()
-        refresh()
-        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+        syncItems()
+        scheduleTimer()
+        refreshAll(manual: false)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    @objc private func wake() { refreshAll(manual: false) }
+
+    private func scheduleTimer() {
+        timer?.invalidate()
+        let seconds = TimeInterval(model.settings.interval * 60)
+        let timer = Timer(timeInterval: seconds, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshAll(manual: false) }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(refresh), name: NSWorkspace.didWakeNotification, object: nil)
     }
 
-    @objc private func refresh() {
+    private func providersChanged() {
+        if case .provider(let current) = model.tab, !model.settings.enabled.contains(current) {
+            model.tab = .provider(model.settings.enabledList.first ?? .claude)
+        }
+        syncItems()
+        refreshAll(manual: false)
+    }
+
+    /// One menu bar item per enabled provider.
+    private func syncItems() {
+        let enabled = model.settings.enabledList
+        for (provider, item) in items where !enabled.contains(provider) {
+            NSStatusBar.system.removeStatusItem(item)
+            items[provider] = nil
+        }
+        // The newest item appears on the left, so create them in reverse order.
+        for provider in enabled.reversed() where items[provider] == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.button?.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
+            item.button?.target = self
+            item.button?.action = #selector(click(_:))
+            item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            items[provider] = item
+        }
+        redrawAll()
+    }
+
+    // MARK: Refresh
+
+    private func refreshAll(manual: Bool) {
         model.tick += 1
-        draw()
-        if busy || Date() < pausedUntil { return }
-        busy = true
-        DispatchQueue.global().async {
-            let reading = readCredentials()
-            DispatchQueue.main.async { self.request(reading) }
+        if manual { startAnimation() }
+        for provider in model.settings.enabledList {
+            if busy.contains(provider) { continue }
+            if let until = pausedUntil[provider], Date() < until { continue }
+            busy.insert(provider)
+            Task {
+                let outcome = await fetch(provider)
+                self.apply(outcome, to: provider)
+            }
         }
+        redrawAll()
+        endAnimationWhenIdle()
     }
 
-    private func request(_ reading: Reading) {
-        switch reading {
-        case .missing: finish(.signedOut)
-        case .failure(let text): finish(.failure(text))
-        case .found(let credentials):
-            if let expiry = credentials.expiry, expiry < Date() { finish(.expired); return }
-            var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
-            request.timeoutInterval = 15
-            request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
-            request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-            request.setValue("AILimits/\(updater.current)", forHTTPHeaderField: "User-Agent")
-            session.dataTask(with: request) { data, response, error in
-                DispatchQueue.main.async { self.receive(data, response as? HTTPURLResponse, error) }
-            }.resume()
-        }
-    }
-
-    private func receive(_ data: Data?, _ response: HTTPURLResponse?, _ error: Error?) {
-        guard let response else {
-            finish(.failure(error?.localizedDescription ?? L("Rete assente", "No network")))
-            return
-        }
-        switch response.statusCode {
-        case 200:
-            guard let data, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                finish(.failure(L("Risposta non valida", "Invalid response")))
-                return
+    private func apply(_ outcome: Outcome, to provider: Provider) {
+        var data = model.data[provider] ?? ProviderData()
+        var wasOK = false
+        if case .ok = data.state { wasOK = true }
+        switch outcome.state {
+        case .ok:
+            data.limits = outcome.limits
+            data.updatedAt = Date()
+        case .signedOut:
+            data.limits = []
+            if wasOK {
+                notify("\(provider.name): " + L("accesso perso, clicca l'icona per accedere.",
+                                                "signed out, click the icon to sign in."))
             }
-            let newLimits = parseLimits(root)
-            if newLimits.isEmpty {
-                finish(.failure(L("Formato dei limiti cambiato", "The usage format has changed")))
-                return
-            }
-            limits = newLimits
-            model.updatedAt = Date()
-            finish(.ok)
-        case 401:
-            finish(.signedOut)
-        case 429:
-            let wait = Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 0
-            pausedUntil = Date().addingTimeInterval(wait > 0 ? wait : 300)
-            finish(.failure(L("Troppe richieste: riprovo tra qualche minuto",
-                              "Too many requests: retrying in a few minutes")))
         default:
-            finish(.failure(L("Errore HTTP", "HTTP error") + " \(response.statusCode)"))
+            break
         }
-    }
-
-    private func finish(_ newState: UsageState) {
-        var wasSignedOut = false
-        if case .signedOut = state { wasSignedOut = true }
-        if case .signedOut = newState {
-            limits = []
-            if !wasSignedOut {
-                notify(L("Claude si è disconnesso: clicca l'icona per accedere.",
-                         "Claude signed out: click the icon to sign in."))
-            }
-        }
-        state = newState
-        busy = false
-        draw()
+        data.state = outcome.state
+        model.data[provider] = data
+        if outcome.pause > 0 { pausedUntil[provider] = Date().addingTimeInterval(outcome.pause) }
+        busy.remove(provider)
+        redrawAll()
+        endAnimationWhenIdle()
     }
 
     private func notify(_ text: String) {
@@ -125,28 +129,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? process.run()
     }
 
-    // MARK: - Menu bar icon
+    // MARK: Border animation
 
-    private func draw() {
-        guard let button = statusItem?.button else { return }
-        var icon = barIcon(number: nil, text: "…", tint: .labelColor)
-        var help = "AI Limits: " + L("caricamento", "loading")
+    private func startAnimation() {
+        if model.animationStart != nil { return }
+        model.animationStart = Date()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.redrawAll() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
+    }
 
-        switch state {
+    /// Stops the animation once every provider has answered and the light has made one full turn.
+    private func endAnimationWhenIdle() {
+        guard let start = model.animationStart, busy.isEmpty else { return }
+        let remaining = max(0, start.addingTimeInterval(1.1).timeIntervalSinceNow)
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            if self.model.animationStart == start && self.busy.isEmpty {
+                self.model.animationStart = nil
+                self.animationTimer?.invalidate()
+                self.animationTimer = nil
+                self.redrawAll()
+            }
+        }
+    }
+
+    private func animationPhase() -> Double? {
+        guard let start = model.animationStart else { return nil }
+        return (Date().timeIntervalSince(start) / 1.1).truncatingRemainder(dividingBy: 1)
+    }
+
+    // MARK: Menu bar icons
+
+    private func redrawAll() {
+        let tagged = model.settings.enabledList.count > 1
+        for (provider, item) in items {
+            draw(provider, item, tag: tagged ? provider.code : nil)
+        }
+    }
+
+    private func draw(_ provider: Provider, _ item: NSStatusItem, tag: String?) {
+        guard let button = item.button else { return }
+        let data = model.data[provider] ?? ProviderData()
+        let sweep = animationPhase()
+        var icon = barIcon(number: nil, text: "…", tint: .labelColor, tag: tag, sweep: sweep)
+        var help = "\(provider.name): " + L("caricamento", "loading")
+
+        switch data.state {
         case .signedOut:
-            icon = signedOutIcon()
-            help = L("Claude disconnesso: clicca per accedere", "Claude signed out: click to sign in")
+            icon = signedOutIcon(tag: tag)
+            help = "\(provider.name): " + L("disconnesso, clicca per accedere", "signed out, click to sign in")
         case .expired:
-            icon = barIcon(number: nil, text: "–", tint: .labelColor)
-            help = L("Claude: token scaduto", "Claude: token expired")
+            icon = barIcon(number: nil, text: "–", tint: .labelColor, tag: tag, sweep: sweep)
+            help = "\(provider.name): " + L("accesso scaduto", "sign-in expired")
         default:
-            if let limit = limits.first(where: { $0.duration == fiveHours }) {
+            if let limit = data.limits.first {
                 let value = shownValue(limit)
-                icon = barIcon(number: value, text: "\(value)", tint: tintColor(limit))
-                help = "Claude, \(limit.name): \(value)% \(L("usato", "used"))"
-            } else if case .failure = state {
-                icon = barIcon(number: nil, text: "!", tint: .labelColor)
-                help = L("Claude: errore di lettura", "Claude: read error")
+                icon = barIcon(number: value, text: "\(value)", tint: tintColor(limit), tag: tag, sweep: sweep)
+                help = "\(provider.name), \(limit.name): \(value)% " + L("usato", "used")
+            } else if case .failure = data.state {
+                icon = barIcon(number: nil, text: "!", tint: .labelColor, tag: tag, sweep: sweep)
+                help = "\(provider.name): " + L("errore di lettura", "read error")
             }
         }
 
@@ -156,35 +201,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.setAccessibilityLabel(help)
     }
 
-    // MARK: - Click
+    // MARK: Click
 
-    @objc private func click() {
+    @objc private func click(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let provider = Provider(rawValue: raw) else { return }
         let isRightClick = NSApp.currentEvent?.type == .rightMouseUp
-        if case .signedOut = state, !isRightClick { signIn(); return }
-        guard let button = statusItem.button else { return }
-        if popover.isShown { popover.performClose(nil); return }
+        if case .signedOut = (model.data[provider] ?? ProviderData()).state, !isRightClick {
+            signIn(provider)
+            return
+        }
+        if popover.isShown {
+            popover.performClose(nil)
+            if openedFor == provider { return }
+        }
+        openedFor = provider
+        model.tab = .provider(provider)
         model.tick += 1
         updater.dismissMessage()
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    /// Opens Terminal with the official Claude Code sign-in (which opens the browser).
-    private func signIn() {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("claude-login.command")
+    /// Opens the provider's sign-in: Terminal for command line tools, the app itself for Cursor.
+    private func signIn(_ provider: Provider) {
+        guard let command = provider.signInCommand else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Cursor.app"))
+            return
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(provider.rawValue)-login.command")
         let script = """
         #!/bin/zsh -il
         export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-        claude auth login
+        \(command)
         """
         do {
             try script.write(to: file, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
             NSWorkspace.shared.open(file)
         } catch {
-            state = .failure(L("Non riesco ad aprire il login", "Cannot open the sign-in"))
-            draw()
+            var data = model.data[provider] ?? ProviderData()
+            data.state = .failure(L("Non riesco ad aprire il login", "Cannot open the sign-in"))
+            model.data[provider] = data
+            redrawAll()
         }
     }
 
