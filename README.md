@@ -11,6 +11,16 @@ The interface follows the macOS language: Italian or English.
 
 It checks GitHub for a new release once a day and can update itself from the panel (click the version number to check now).
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/panel-claude.png" width="330" alt="Claude panel with the 5-hour window, weekly and per-model limits">
+  <img src="docs/panel-codex.png" width="330" alt="Codex panel, with one menu bar icon per provider">
+</p>
+<p align="center">
+  <img src="docs/panel-advanced.png" width="330" alt="Advanced tab: refresh interval, open at login and providers">
+</p>
+
 ## Providers
 
 Claude is on by default. In the **Advanced** tab (gear icon) you can also turn on Codex, Gemini, Cursor and GitHub Copilot, set the refresh interval (1 minute by default) and choose whether the app opens at login. With more than one provider active you get one menu bar icon each, tagged with a two-letter code (CL, CX, GM, CR, CP).
