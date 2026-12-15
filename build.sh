@@ -2,7 +2,7 @@
 # Builds "AI Limits.app" in build/. Needs the Apple Command Line Tools: xcode-select --install
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="1.4"
+VERSION="1.5"
 APP="build/AI Limits.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
