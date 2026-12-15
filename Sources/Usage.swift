@@ -143,3 +143,16 @@ func resetText(_ limit: Limit) -> String {
     if reset < Date() { return L("Reset in corso", "Resetting") }
     return "\(L("Reset tra", "Resets in")) \(shortDuration(reset)) · \(clockTime(reset))"
 }
+
+
+/// Very short time to reset for the menu bar: "48m", "1h 33m", "13h", "29d".
+func menuBarReset(_ limit: Limit) -> String? {
+    guard let reset = limit.reset else { return nil }
+    let seconds = reset.timeIntervalSinceNow
+    if seconds <= 0 { return nil }
+    let minutes = Int(seconds / 60)
+    if minutes < 60 { return "\(max(minutes, 1))m" }
+    if minutes < 360 { return "\(minutes / 60)h \(minutes % 60)m" }
+    if minutes < 1440 { return "\(minutes / 60)h" }
+    return "\(minutes / 1440)d"
+}

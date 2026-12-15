@@ -1,9 +1,14 @@
 import AppKit
 
 private let gaugeWidth: CGFloat = 32
-private let iconHeight: CGFloat = 22
+private let iconHeight: CGFloat = 24
 private let tagWidth: CGFloat = 11
-private let cornerRadius: CGFloat = 6
+private let cornerRadius: CGFloat = 4.8
+private let lineWidth: CGFloat = 2.0
+/// The rounded square leaves room for the reset time under it.
+private func gaugeArea(_ offset: CGFloat) -> NSRect {
+    NSRect(x: offset + 1.2, y: 9.4, width: gaugeWidth - 2.4, height: 13.2)
+}
 
 /// Red from 90%, orange when burning faster than average, green otherwise.
 func tintColor(_ limit: Limit) -> NSColor {
@@ -38,29 +43,29 @@ private func drawTag(_ tag: String) {
     ]
     let label = tag as NSString
     let size = label.size(withAttributes: attributes)
-    label.draw(at: NSPoint(x: (tagWidth - size.width) / 2 + 0.5, y: (iconHeight - size.height) / 2),
+    label.draw(at: NSPoint(x: (tagWidth - size.width) / 2 + 0.5, y: gaugeArea(0).midY - size.height / 2),
                withAttributes: attributes)
 }
 
 /// The border is the 0-100 bar, coloured by pace, with the number in the middle.
 /// `tag` is the provider code (shown when several providers are active);
 /// `sweep` (0...1) is the position of the light running along the border while refreshing.
-func barIcon(number: Int?, text: String, tint: NSColor, tag: String?, sweep: Double?) -> NSImage {
+func barIcon(number: Int?, text: String, tint: NSColor, tag: String?, reset: String? = nil, sweep: Double?) -> NSImage {
     let offset: CGFloat = tag == nil ? 0 : tagWidth
     let image = NSImage(size: NSSize(width: gaugeWidth + offset, height: iconHeight), flipped: false) { r in
         if let tag = tag { drawTag(tag) }
-        let area = NSRect(x: offset + 1.2, y: 1.7, width: gaugeWidth - 2.4, height: iconHeight - 3.4)
+        let area = gaugeArea(offset)
         let radius = cornerRadius
         let length = 2 * (area.width - 2 * radius) + 2 * (area.height - 2 * radius) + 2 * CGFloat.pi * radius
 
         let track = outline(area, radius: radius)
-        track.lineWidth = 2.2
+        track.lineWidth = lineWidth
         NSColor.labelColor.withAlphaComponent(0.22).setStroke()
         track.stroke()
 
         if let number, number > 0 {
             let bar = outline(area, radius: radius)
-            bar.lineWidth = 2.2
+            bar.lineWidth = lineWidth
             bar.lineCapStyle = .round
             if number < 100 {
                 bar.setLineDash([length * CGFloat(number) / 100, length], count: 2, phase: 0)
@@ -72,7 +77,7 @@ func barIcon(number: Int?, text: String, tint: NSColor, tag: String?, sweep: Dou
         if let sweep = sweep {
             let dash = length * 0.16
             let light = outline(area, radius: radius)
-            light.lineWidth = 2.2
+            light.lineWidth = lineWidth
             light.lineCapStyle = .round
             let start = length * CGFloat(sweep)
             light.setLineDash([dash, length - dash], count: 2, phase: (length - start).truncatingRemainder(dividingBy: length))
@@ -81,12 +86,22 @@ func barIcon(number: Int?, text: String, tint: NSColor, tag: String?, sweep: Dou
         }
 
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: text.count > 2 ? 11 : 13, weight: .bold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: text.count > 2 ? 9 : 10.5, weight: .bold),
             .foregroundColor: NSColor.labelColor
         ]
         let label = text as NSString
         let size = label.size(withAttributes: attributes)
-        label.draw(at: NSPoint(x: area.midX - size.width / 2, y: r.midY - size.height / 2), withAttributes: attributes)
+        label.draw(at: NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2), withAttributes: attributes)
+
+        if let reset = reset {
+            let small: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 6.5, weight: .medium),
+                .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85)
+            ]
+            let note = reset as NSString
+            let noteSize = note.size(withAttributes: small)
+            note.draw(at: NSPoint(x: area.midX - noteSize.width / 2, y: 0.8), withAttributes: small)
+        }
         return true
     }
     image.isTemplate = false   // the border colours must be kept
@@ -98,18 +113,18 @@ func signedOutIcon(tag: String?) -> NSImage {
     let image = NSImage(size: NSSize(width: gaugeWidth + offset, height: iconHeight), flipped: false) { _ in
         if let tag = tag { drawTag(tag) }
         NSColor.labelColor.setStroke()
-        let area = NSRect(x: offset + 1.2, y: 1.7, width: gaugeWidth - 2.4, height: iconHeight - 3.4)
+        let area = gaugeArea(offset)
         let square = outline(area, radius: cornerRadius)
         square.lineWidth = 1.6
         square.stroke()
-        let head = NSBezierPath(ovalIn: NSRect(x: offset + 13.25, y: 11.5, width: 5.5, height: 5.5))
+        let head = NSBezierPath(ovalIn: NSRect(x: offset + 13.25, y: 15.0, width: 4.5, height: 4.5))
         head.lineWidth = 1.6
         head.stroke()
         let shoulders = NSBezierPath()
-        shoulders.move(to: NSPoint(x: offset + 11, y: 4.5))
-        shoulders.curve(to: NSPoint(x: offset + 21, y: 4.5),
-                        controlPoint1: NSPoint(x: offset + 12, y: 10.5),
-                        controlPoint2: NSPoint(x: offset + 20, y: 10.5))
+        shoulders.move(to: NSPoint(x: offset + 11.5, y: 11.2))
+        shoulders.curve(to: NSPoint(x: offset + 20.5, y: 11.2),
+                        controlPoint1: NSPoint(x: offset + 12.5, y: 15.0),
+                        controlPoint2: NSPoint(x: offset + 19.5, y: 15.0))
         shoulders.lineWidth = 1.6
         shoulders.stroke()
         return true

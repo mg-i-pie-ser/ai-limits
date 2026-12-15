@@ -187,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default:
             if let limit = data.limits.first {
                 let value = shownValue(limit)
-                icon = barIcon(number: value, text: "\(value)", tint: tintColor(limit), tag: tag, sweep: sweep)
+                icon = barIcon(number: value, text: "\(value)", tint: tintColor(limit), tag: tag,
+                               reset: menuBarReset(limit), sweep: sweep)
                 help = "\(provider.name), \(limit.name): \(value)% " + L("usato", "used")
             } else if case .failure = data.state {
                 icon = barIcon(number: nil, text: "!", tint: .labelColor, tag: tag, sweep: sweep)
