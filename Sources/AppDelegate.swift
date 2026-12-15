@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var busy: Set<Provider> = []
     private var pausedUntil: [Provider: Date] = [:]
     private var openedFor: Provider?
+    private var hovered: Provider?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.refresh = { [weak self] in self?.refreshAll(manual: true) }
@@ -74,6 +75,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.button?.target = self
             item.button?.action = #selector(click(_:))
             item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            if let button = item.button {
+                button.addTrackingArea(NSTrackingArea(rect: button.bounds,
+                                                      options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                                      owner: self, userInfo: ["provider": provider.rawValue]))
+            }
             items[provider] = item
         }
         redrawAll()
@@ -187,9 +193,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default:
             if let limit = data.limits.first {
                 let value = shownValue(limit)
-                icon = barIcon(number: value, text: "\(value)", tint: tintColor(limit), tag: tag,
-                               reset: menuBarReset(limit), sweep: sweep)
+                var text = "\(value)"
+                if hovered == provider, let reset = hoverReset(limit) { text = reset }
+                icon = barIcon(number: value, text: text, tint: tintColor(limit), tag: tag, sweep: sweep)
                 help = "\(provider.name), \(limit.name): \(value)% " + L("usato", "used")
+                if let end = limit.reset, end > Date() {
+                    help += " · " + L("reset tra ", "reset in ") + shortDuration(end)
+                }
             } else if case .failure = data.state {
                 icon = barIcon(number: nil, text: "!", tint: .labelColor, tag: tag, sweep: sweep)
                 help = "\(provider.name): " + L("errore di lettura", "read error")
@@ -200,6 +210,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.imagePosition = .imageOnly
         button.toolTip = help
         button.setAccessibilityLabel(help)
+    }
+
+    // MARK: Hover
+
+    @objc func mouseEntered(with event: NSEvent) {
+        guard let raw = event.trackingArea?.userInfo?["provider"] as? String else { return }
+        hovered = Provider(rawValue: raw)
+        redrawAll()
+    }
+
+    @objc func mouseExited(with event: NSEvent) {
+        hovered = nil
+        redrawAll()
     }
 
     // MARK: Click

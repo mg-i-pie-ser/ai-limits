@@ -156,3 +156,15 @@ func menuBarReset(_ limit: Limit) -> String? {
     if minutes < 1440 { return "\(minutes / 60)h" }
     return "\(minutes / 1440)d"
 }
+
+/// Time to reset short enough to sit inside the menu bar square: "48m", "1h33", "13h", "29d".
+func hoverReset(_ limit: Limit) -> String? {
+    guard let reset = limit.reset else { return nil }
+    let seconds = reset.timeIntervalSinceNow
+    if seconds <= 0 { return nil }
+    let minutes = Int(seconds / 60)
+    if minutes < 60 { return "\(max(minutes, 1))m" }
+    if minutes < 360 { return "\(minutes / 60)h" + String(format: "%02d", minutes % 60) }
+    if minutes < 1440 { return "\(minutes / 60)h" }
+    return "\(minutes / 1440)d"
+}
