@@ -23,7 +23,7 @@ It checks GitHub for a new release once a day and can update itself from the pan
 
 ## Providers
 
-Claude is on by default. In the **Advanced** tab (gear icon) you can also turn on Codex, Gemini, Cursor and GitHub Copilot, set the refresh interval (1 minute by default) and choose whether the app opens at login. With more than one provider active you get one menu bar icon each, tagged with a two-letter code (CL, CX, GM, CR, CP).
+Claude is on by default. In the **Advanced** tab (gear icon) you can also turn on Codex, Gemini, Cursor and GitHub Copilot, set the refresh interval (1 minute by default), choose whether the values show the used share (0% → 100%, the default) or the remaining one (100% → 0%), and choose whether the app opens at login. With more than one provider active you get one menu bar icon each, tagged with a two-letter code (CL, CX, GM, CR, CP).
 
 Each provider reads the sign-in that its own tool already stored on your Mac, and only talks to that provider's servers:
 

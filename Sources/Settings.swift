@@ -20,8 +20,17 @@ final class Settings: ObservableObject {
         }
     }
 
+    /// Show the remaining share (100% down to 0%) instead of the used share (default: used).
+    @Published var showRemaining: Bool {
+        didSet {
+            UserDefaults.standard.set(showRemaining, forKey: "showRemaining")
+            onDisplayChange()
+        }
+    }
+
     var onIntervalChange: () -> Void = {}
     var onProvidersChange: () -> Void = {}
+    var onDisplayChange: () -> Void = {}
 
     init() {
         let stored = UserDefaults.standard.integer(forKey: "intervalMinutes")
@@ -29,6 +38,7 @@ final class Settings: ObservableObject {
         let raw = UserDefaults.standard.stringArray(forKey: "providers") ?? ["claude"]
         let set = Set(raw.compactMap { Provider(rawValue: $0) })
         enabled = set.isEmpty ? [.claude] : set
+        showRemaining = UserDefaults.standard.bool(forKey: "showRemaining")
     }
 
     /// The enabled providers, always in the same order.

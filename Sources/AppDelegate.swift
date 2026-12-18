@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.launchAtLogin = SMAppService.mainApp.status == .enabled
         model.settings.onIntervalChange = { [weak self] in self?.scheduleTimer() }
         model.settings.onProvidersChange = { [weak self] in self?.providersChanged() }
+        model.settings.onDisplayChange = { [weak self] in self?.redrawAll() }
 
         let controller = NSHostingController(rootView: PanelView(model: model, settings: model.settings,
                                                                  updater: updater))
@@ -192,11 +193,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             help = "\(provider.name): " + L("accesso scaduto", "sign-in expired")
         default:
             if let limit = data.limits.first {
-                let value = shownValue(limit)
+                let remaining = model.settings.showRemaining
+                let value = displayValue(limit, remaining: remaining)
                 var text = "\(value)"
                 if hovered == provider, let reset = hoverReset(limit) { text = reset }
                 icon = barIcon(number: value, text: text, tint: tintColor(limit), tag: tag, sweep: sweep)
-                help = "\(provider.name), \(limit.name): \(value)% " + L("usato", "used")
+                help = "\(provider.name), \(limit.name): \(value)% "
+                    + (remaining ? L("rimanente", "remaining") : L("usato", "used"))
                 if let end = limit.reset, end > Date() {
                     help += " · " + L("reset tra ", "reset in ") + shortDuration(end)
                 }

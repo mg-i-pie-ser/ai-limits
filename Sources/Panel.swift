@@ -57,6 +57,7 @@ private struct TopRoundedRect: Shape {
 /// While `sweepStart` is set, a light runs along the border.
 private struct BorderGauge: View {
     let limit: Limit
+    let remaining: Bool
     let size: CGSize
     let radius: CGFloat
     let line: CGFloat
@@ -74,7 +75,7 @@ private struct BorderGauge: View {
     }
 
     private func content(phase: Double?) -> some View {
-        let value = shownValue(limit)
+        let value = displayValue(limit, remaining: remaining)
         let style = StrokeStyle(lineWidth: line, lineCap: .round)
         return ZStack {
             TopRoundedRect(radius: radius).stroke(Color.white.opacity(0.18), lineWidth: line)
@@ -253,7 +254,7 @@ struct PanelView: View {
     private func mainCard(_ limit: Limit) -> some View {
         Card {
             HStack(spacing: 16) {
-                BorderGauge(limit: limit, size: CGSize(width: 116, height: 80), radius: 20, line: 8,
+                BorderGauge(limit: limit, remaining: settings.showRemaining, size: CGSize(width: 116, height: 80), radius: 20, line: 8,
                             fontSize: 26, sweepStart: model.animationStart)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -267,9 +268,10 @@ struct PanelView: View {
                         Text(L("Nessuna finestra attiva", "No active window")).font(.system(size: 12))
                     }
                     if let expected = expectedUsage(limit), !isPast(limit) {
+                        let average = settings.showRemaining ? 100 - expected : expected
                         Text((isAboveAverage(limit) ? L("Sopra la media", "Above average")
                                                     : L("Sotto la media", "Below average"))
-                             + " (\(Int(expected.rounded()))%)")
+                             + " (\(Int(average.rounded()))%)")
                             .font(.system(size: 12, weight: isAboveAverage(limit) ? .bold : .regular))
                     }
                 }
@@ -279,7 +281,7 @@ struct PanelView: View {
 
     private func row(_ limit: Limit) -> some View {
         HStack(spacing: 14) {
-            BorderGauge(limit: limit, size: CGSize(width: 68, height: 47), radius: 12, line: 4.5,
+            BorderGauge(limit: limit, remaining: settings.showRemaining, size: CGSize(width: 68, height: 47), radius: 12, line: 4.5,
                         fontSize: 16, sweepStart: model.animationStart)
             VStack(alignment: .leading, spacing: 3) {
                 Text(limit.name).font(.system(size: 13, weight: .semibold))
@@ -299,6 +301,12 @@ struct PanelView: View {
                     ForEach(Settings.intervals, id: \.self) { minutes in
                         chip("\(minutes)", selected: settings.interval == minutes) { settings.interval = minutes }
                     }
+                }
+                Divider()
+                Text(L("Mostra", "Show")).font(.system(size: 13, weight: .semibold))
+                HStack(spacing: 6) {
+                    chip(L("Usato", "Used"), selected: !settings.showRemaining) { settings.showRemaining = false }
+                    chip(L("Rimanente", "Remaining"), selected: settings.showRemaining) { settings.showRemaining = true }
                 }
                 Divider()
                 HStack {

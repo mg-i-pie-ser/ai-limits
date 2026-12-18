@@ -118,6 +118,13 @@ func isPast(_ limit: Limit) -> Bool { limit.reset.map { $0 < Date() } ?? false }
 /// The last reading is void once its reset time has passed.
 func shownValue(_ limit: Limit) -> Int { isPast(limit) ? 0 : Int(limit.percent.rounded()) }
 
+/// The value to display: the used share, or what is left of it when `remaining` is on.
+/// Colours and pace always work on the used share.
+func displayValue(_ limit: Limit, remaining: Bool) -> Int {
+    let used = shownValue(limit)
+    return remaining ? max(0, 100 - used) : used
+}
+
 func isAboveAverage(_ limit: Limit) -> Bool {
     guard !isPast(limit), let expected = expectedUsage(limit) else { return false }
     return limit.percent >= 90 || (limit.percent >= 20 && limit.percent > expected + 10)
